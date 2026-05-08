@@ -58,7 +58,9 @@ def draw_detections(image: Image.Image, detections: np.ndarray, labels: list[str
         draw.rectangle((x0, y0, x1, y1), outline=color, width=3)
         text = f"{label} {score:.2f}"
         text_box = draw.textbbox((x0, y0), text, font=font)
-        label_rect = (x0, max(0, y0 - (text_box[3] - text_box[1]) - 6), x0 + (text_box[2] - text_box[0]) + 8, y0)
+        label_y0 = max(0, y0 - (text_box[3] - text_box[1]) - 6)
+        label_y1 = max(label_y0 + 1, y0)
+        label_rect = (x0, label_y0, x0 + (text_box[2] - text_box[0]) + 8, label_y1)
         draw.rectangle(label_rect, fill=color)
         draw.text((label_rect[0] + 4, label_rect[1] + 2), text, fill=(255, 255, 255), font=font)
     return canvas

@@ -33,7 +33,8 @@ public struct ONNXLayoutDetector: LayoutDetecting {
         let input = try ONNXLayoutPreprocessor.makeInput(
             page: page,
             width: configuration.inputWidth,
-            height: configuration.inputHeight
+            height: configuration.inputHeight,
+            renderDPI: configuration.renderDPI
         )
 
         let imageValue = try input.imageData.withORTFloatTensor(shape: [
@@ -139,6 +140,7 @@ public extension ONNXLayoutDetector {
         public var iouThreshold: Double
         public var threadCount: Int
         public var useCoreMLExecutionProvider: Bool
+        public var renderDPI: Double
 
         public init(
             modelURL: URL,
@@ -151,7 +153,8 @@ public extension ONNXLayoutDetector {
             confidenceThreshold: Double = 0.3,
             iouThreshold: Double = 0.65,
             threadCount: Int = 2,
-            useCoreMLExecutionProvider: Bool = false
+            useCoreMLExecutionProvider: Bool = false,
+            renderDPI: Double = 200
         ) {
             self.modelURL = modelURL
             self.labelsURL = labelsURL
@@ -164,6 +167,7 @@ public extension ONNXLayoutDetector {
             self.iouThreshold = iouThreshold
             self.threadCount = threadCount
             self.useCoreMLExecutionProvider = useCoreMLExecutionProvider
+            self.renderDPI = renderDPI
         }
     }
 }
@@ -210,13 +214,17 @@ private struct ONNXLayoutInput {
 }
 
 private enum ONNXLayoutPreprocessor {
-    static func makeInput(page: PDFPage, width: Int, height: Int) throws -> ONNXLayoutInput {
+    static func makeInput(page: PDFPage, width: Int, height: Int, renderDPI: Double) throws -> ONNXLayoutInput {
         let pageBounds = page.bounds(for: .cropBox)
+        let renderScale = CGFloat(renderDPI) / 72.0
+        let renderedWidth = max(1, Int((pageBounds.width * renderScale).rounded(.up)))
+        let renderedHeight = max(1, Int((pageBounds.height * renderScale).rounded(.up)))
+
         guard
             let context = CGContext(
                 data: nil,
-                width: width,
-                height: height,
+                width: renderedWidth,
+                height: renderedHeight,
                 bitsPerComponent: 8,
                 bytesPerRow: 0,
                 space: CGColorSpaceCreateDeviceRGB(),
@@ -227,10 +235,9 @@ private enum ONNXLayoutPreprocessor {
         }
 
         context.setFillColor(NSColor.white.cgColor)
-        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.fill(CGRect(x: 0, y: 0, width: renderedWidth, height: renderedHeight))
         context.saveGState()
-        context.translateBy(x: 0, y: CGFloat(height))
-        context.scaleBy(x: CGFloat(width) / pageBounds.width, y: -CGFloat(height) / pageBounds.height)
+        context.scaleBy(x: renderScale, y: renderScale)
         context.translateBy(x: -pageBounds.minX, y: -pageBounds.minY)
         page.draw(with: .cropBox, to: context)
         context.restoreGState()
@@ -280,13 +287,13 @@ private enum ONNXLayoutPreprocessor {
 
         let scaleFactorData = NSMutableData(length: 2 * MemoryLayout<Float>.size)!
         let scale = scaleFactorData.mutableBytes.bindMemory(to: Float.self, capacity: 2)
-        scale[0] = Float(height) / Float(pageBounds.height)
-        scale[1] = Float(width) / Float(pageBounds.width)
+        scale[0] = Float(height) / Float(renderedHeight)
+        scale[1] = Float(width) / Float(renderedWidth)
 
         return ONNXLayoutInput(
             imageData: imageData,
             scaleFactorData: scaleFactorData,
-            renderedSize: CGSize(width: pageBounds.width, height: pageBounds.height)
+            renderedSize: CGSize(width: renderedWidth, height: renderedHeight)
         )
     }
 }
@@ -387,6 +394,9 @@ private extension DetectedLayoutBlock.Kind {
         if self == other {
             return true
         }
+        if isVisualAsset && other.isVisualAsset {
+            return true
+        }
         return isTextual && other.isTextual
     }
 
@@ -395,6 +405,15 @@ private extension DetectedLayoutBlock.Kind {
         case .title, .paragraph:
             true
         case .image, .chart, .table:
+            false
+        }
+    }
+
+    var isVisualAsset: Bool {
+        switch self {
+        case .image, .chart, .table:
+            true
+        case .title, .paragraph:
             false
         }
     }
