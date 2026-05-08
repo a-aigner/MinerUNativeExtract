@@ -1,0 +1,4 @@
+huggingface_hub>=0.23
+paddle2onnx>=1.2
+onnx>=1.16
+onnxsim>=0.4

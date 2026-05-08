@@ -1,0 +1,8 @@
+.build/
+.swiftpm/
+DerivedData/
+Models/PP-DocLayout-M/
+Models/*.onnx
+Models/*.mlmodel
+Models/*.mlmodelc/
+.conversion-venv/
